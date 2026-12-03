@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,14 @@ import (
 	"github.com/grafana/pyroscope-go/internal/testutil"
 	"github.com/grafana/pyroscope-go/upstream"
 )
+
+func TestSDKUserAgent(t *testing.T) {
+	info := &debug.BuildInfo{Deps: []*debug.Module{{
+		Path: "github.com/grafana/pyroscope-go", Version: "v1.5.0",
+	}}}
+	require.Equal(t, "pyroscope-go/v1.5.0", sdkUserAgent(info))
+	require.Equal(t, "pyroscope-go/(devel)", sdkUserAgent(nil))
+}
 
 func TestUploadProfile(t *testing.T) {
 	tests := []struct {
@@ -48,8 +57,9 @@ func TestUploadProfile(t *testing.T) {
 		{
 			name: "Non-OG Server with AuthToken (Deprecated)",
 			cfg: Config{
-				AuthToken: "deprecated-token",
-				Address:   "https://example.com",
+				AuthToken:   "deprecated-token",
+				Address:     "https://example.com",
+				HTTPHeaders: map[string]string{"User-Agent": "custom-agent"},
 			},
 			expectedAuthHeader: "Bearer deprecated-token",
 			expectWarning:      true,
@@ -88,8 +98,12 @@ func TestUploadProfile(t *testing.T) {
 				assert.NotContains(t, logger.Lines(), authTokenDeprecationWarning)
 			}
 
+			wantUA := userAgent
+			if custom := tt.cfg.HTTPHeaders["User-Agent"]; custom != "" {
+				wantUA = custom
+			}
 			mockClient.AssertCalled(t, "Do", mock.MatchedBy(func(req *http.Request) bool {
-				return req.Header.Get("Authorization") == tt.expectedAuthHeader
+				return req.Header.Get("Authorization") == tt.expectedAuthHeader && req.UserAgent() == wantUA
 			}))
 
 			mockClient.AssertExpectations(t)

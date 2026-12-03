@@ -20,6 +20,32 @@ import (
 	"github.com/grafana/pyroscope-go/upstream"
 )
 
+var userAgent = func() string {
+	info, _ := debug.ReadBuildInfo()
+	return sdkUserAgent(info)
+}()
+
+func sdkUserAgent(info *debug.BuildInfo) string {
+	const module = "github.com/grafana/pyroscope-go"
+	if info != nil {
+		if info.Main.Path == module && info.Main.Version != "" {
+			return "pyroscope-go/" + info.Main.Version
+		}
+		for _, dep := range info.Deps {
+			if dep.Path == module {
+				if dep.Replace != nil {
+					dep = dep.Replace
+				}
+				if dep.Version != "" {
+					return "pyroscope-go/" + dep.Version
+				}
+				break
+			}
+		}
+	}
+	return "pyroscope-go/(devel)"
+}
+
 var errCloudTokenRequired = errors.New("please provide an authentication token." +
 	" You can find it here: https://pyroscope.io/cloud")
 
@@ -199,6 +225,7 @@ func (r *Remote) uploadProfile(j *upstream.UploadJob) error {
 	contentType := writer.FormDataContentType()
 	r.logger.Debugf("content type: %s", contentType)
 	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("User-Agent", userAgent)
 	// request.Header.Set("Content-Type", "binary/octet-stream+"+string(j.Format))
 
 	switch {
