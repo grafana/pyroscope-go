@@ -20,30 +20,30 @@ import (
 	"github.com/grafana/pyroscope-go/upstream"
 )
 
-var userAgent = func() string {
-	info, _ := debug.ReadBuildInfo()
-	return sdkUserAgent(info)
-}()
-
 func sdkUserAgent(info *debug.BuildInfo) string {
 	const module = "github.com/grafana/pyroscope-go"
-	if info != nil {
-		if info.Main.Path == module && info.Main.Version != "" {
-			return "pyroscope-go/" + info.Main.Version
-		}
-		for _, dep := range info.Deps {
-			if dep.Path == module {
-				if dep.Replace != nil {
-					dep = dep.Replace
-				}
-				if dep.Version != "" {
-					return "pyroscope-go/" + dep.Version
-				}
-				break
-			}
-		}
+	const fallback = "pyroscope-go/(devel)"
+	if info == nil {
+		return fallback
 	}
-	return "pyroscope-go/(devel)"
+	if info.Main.Path == module && info.Main.Version != "" {
+		return "pyroscope-go/" + info.Main.Version
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != module {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if dep.Version == "" {
+			return fallback
+		}
+
+		return "pyroscope-go/" + dep.Version
+	}
+
+	return fallback
 }
 
 var errCloudTokenRequired = errors.New("please provide an authentication token." +
@@ -63,6 +63,8 @@ type Remote struct {
 	jobs   chan job
 	client HTTPClient
 	logger Logger
+
+	userAgent string
 
 	done chan struct{}
 	wg   sync.WaitGroup
@@ -96,9 +98,11 @@ type Logger interface {
 }
 
 func NewRemote(cfg Config) (*Remote, error) {
+	info, _ := debug.ReadBuildInfo()
 	r := &Remote{
-		cfg:  cfg,
-		jobs: make(chan job, 20),
+		userAgent: sdkUserAgent(info),
+		cfg:       cfg,
+		jobs:      make(chan job, 20),
 		client: &http.Client{
 			Transport: &http.Transport{
 				MaxConnsPerHost: cfg.Threads,
@@ -225,7 +229,7 @@ func (r *Remote) uploadProfile(j *upstream.UploadJob) error {
 	contentType := writer.FormDataContentType()
 	r.logger.Debugf("content type: %s", contentType)
 	request.Header.Set("Content-Type", contentType)
-	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("User-Agent", r.userAgent)
 	// request.Header.Set("Content-Type", "binary/octet-stream+"+string(j.Format))
 
 	switch {
