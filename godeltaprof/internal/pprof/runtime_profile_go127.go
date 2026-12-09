@@ -1,4 +1,4 @@
-//go:build go1.27
+//go:build go1.27 && !go1.28
 
 package pprof
 
@@ -14,6 +14,10 @@ type MemProfileRecord struct {
 	AllocObjects, FreeObjects int64
 	Stack                     []uintptr
 }
+
+// memProfileRecordMirrorsRuntime reports whether the runtime writes into
+// MemProfileRecord directly, i.e. whether its layout must match the runtime's.
+const memProfileRecordMirrorsRuntime = true
 
 func (r *MemProfileRecord) InUseObjects() int64 { return r.AllocObjects - r.FreeObjects }
 

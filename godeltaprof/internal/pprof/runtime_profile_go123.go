@@ -14,6 +14,10 @@ type MemProfileRecord struct {
 	Stack                     []uintptr
 }
 
+// memProfileRecordMirrorsRuntime reports whether the runtime writes into
+// MemProfileRecord directly, i.e. whether its layout must match the runtime's.
+const memProfileRecordMirrorsRuntime = true
+
 func (r *MemProfileRecord) InUseObjects() int64 { return r.AllocObjects - r.FreeObjects }
 
 type BlockProfileRecord struct {
