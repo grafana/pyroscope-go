@@ -34,6 +34,9 @@ func TestRuntimeProfileRecordLayout(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			if c.name == "MemProfileRecord" && !memProfileRecordMirrorsRuntime {
+				t.Skip("the runtime does not write into MemProfileRecord for this Go version")
+			}
 			theirs := lookupStruct(t, pkg, c.name)
 			compareLayout(t, c.name, theirs, c.ours)
 		})

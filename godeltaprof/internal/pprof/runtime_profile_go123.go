@@ -2,7 +2,14 @@
 
 package pprof
 
-import _ "unsafe"
+import (
+	"runtime"
+	_ "unsafe"
+)
+
+// memProfileRecordMirrorsRuntime reports whether the runtime writes into
+// MemProfileRecord directly, i.e. whether its layout must match the runtime's.
+const memProfileRecordMirrorsRuntime = true
 
 // MemProfileRecord mirrors internal/profilerecord.MemProfileRecord layout
 // for Go 1.23 through 1.26. The runtime writes into these via //go:linkname
@@ -20,6 +27,17 @@ type BlockProfileRecord struct {
 	Count  int64
 	Cycles int64
 	Stack  []uintptr
+}
+
+// newMemProfileRecord converts a record of the public runtime.MemProfile.
+func newMemProfileRecord(r *runtime.MemProfileRecord, stk []uintptr) MemProfileRecord {
+	return MemProfileRecord{
+		AllocBytes:   r.AllocBytes,
+		FreeBytes:    r.FreeBytes,
+		AllocObjects: r.AllocObjects,
+		FreeObjects:  r.FreeObjects,
+		Stack:        stk,
+	}
 }
 
 func memRecordStack(r *MemProfileRecord) []uintptr     { return r.Stack }
