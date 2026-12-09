@@ -1,11 +1,18 @@
-//go:build go1.27
+//go:build go1.27 && !go1.28
 
 package pprof
 
-import _ "unsafe"
+import (
+	"runtime"
+	_ "unsafe"
+)
+
+// memProfileRecordMirrorsRuntime reports whether the runtime writes into
+// MemProfileRecord directly, i.e. whether its layout must match the runtime's.
+const memProfileRecordMirrorsRuntime = true
 
 // MemProfileRecord mirrors internal/profilerecord.MemProfileRecord layout
-// for Go 1.27+. The runtime CL "remove redundant fields from memory profile
+// for Go 1.27. The runtime CL "remove redundant fields from memory profile
 // records" replaced AllocBytes/FreeBytes with a single ObjectSize.
 // The runtime writes into these via //go:linkname to pprof_memProfileInternal,
 // so the field layout MUST match the runtime's definition exactly.
@@ -21,6 +28,20 @@ type BlockProfileRecord struct {
 	Count  int64
 	Cycles int64
 	Stack  []uintptr
+}
+
+// newMemProfileRecord converts a record of the public runtime.MemProfile.
+func newMemProfileRecord(r *runtime.MemProfileRecord, stk []uintptr) MemProfileRecord {
+	res := MemProfileRecord{
+		AllocObjects: r.AllocObjects,
+		FreeObjects:  r.FreeObjects,
+		Stack:        stk,
+	}
+	if r.AllocObjects > 0 {
+		res.ObjectSize = r.AllocBytes / r.AllocObjects
+	}
+
+	return res
 }
 
 func memRecordStack(r *MemProfileRecord) []uintptr     { return r.Stack }
