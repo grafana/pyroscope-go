@@ -47,8 +47,9 @@ func TestFindFuncEntry(t *testing.T) {
 	if got := findFuncEntry("runtime.noSuchFunction", "mprof.go"); got != 0 {
 		t.Errorf("missing function: got entry %#x, want 0", got)
 	}
-	// Functions on both sides of the anchor must be reachable.
-	for _, name := range []string{"runtime.main", "runtime.GC", "runtime.Callers", "testing.tRunner"} {
+	// Functions on both sides of the anchor must be reachable. These are
+	// never inlined away, so they are in every test binary.
+	for _, name := range []string{"runtime.main", "runtime.GC", "testing.tRunner"} {
 		entry := findFuncEntry(name, ".go")
 		if entry == 0 {
 			t.Errorf("%s: not found", name)
@@ -59,7 +60,20 @@ func TestFindFuncEntry(t *testing.T) {
 			t.Errorf("%s: entry %#x does not resolve back to the function", name, entry)
 		}
 	}
+	// A function of this package, far from the runtime in the text segment.
+	targetFunc := findFuncEntryTarget
+	target := **(**uintptr)(unsafe.Pointer(&targetFunc)) //nolint:gosec // reads the code pointer of a func value
+	name := runtime.FuncForPC(target).Name()
+	if got := findFuncEntry(name, "mem_deep_go128_test.go"); got != target {
+		t.Errorf("%s: got entry %#x, want %#x", name, got, target)
+	}
+	if findFuncEntryTarget(1) != 2 {
+		t.Error("findFuncEntryTarget is broken")
+	}
 }
+
+//go:noinline
+func findFuncEntryTarget(x int) int { return x + 1 }
 
 // TestMemProfileInternalLookup fails when the runtime function cannot be
 // located anymore, in which case godeltaprof silently degrades to 32 frames.
