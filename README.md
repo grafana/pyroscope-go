@@ -17,10 +17,14 @@ Then add the following code to your application:
 ```go
 package main
 
-import "github.com/grafana/pyroscope-go"
+import (
+  "log"
+
+  "github.com/grafana/pyroscope-go"
+)
 
 func main() {
-  pyroscope.Start(pyroscope.Config{
+  _, err := pyroscope.Start(pyroscope.Config{
     ApplicationName: "simple.golang.app",
 
     // replace this with the address of pyroscope server
@@ -45,6 +49,9 @@ func main() {
       pyroscope.ProfileInuseSpace,
     },
   })
+  if err != nil {
+    log.Printf("could not start profiling: %v", err)
+  }
 
   // your code goes here
 }
