@@ -13,6 +13,7 @@ require (
 )
 
 require (
+	github.com/google/pprof v0.0.0-20260402051712-545e8a4df936 // indirect
 	github.com/grafana/pyroscope-go/godeltaprof v0.1.12 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
