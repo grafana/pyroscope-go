@@ -16,7 +16,7 @@ type heapAccValue struct {
 }
 
 type DeltaHeapProfiler struct {
-	m profMap[heapPrevValue, heapAccValue]
+	m profMap[sizeTag, heapPrevValue, heapAccValue]
 	// todo consider adding an option to remove block size label and merge allocations of different size
 }
 
@@ -34,7 +34,7 @@ func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecor
 			continue
 		}
 		blockSize := memRecordBlockSize(r)
-		entry := d.m.Lookup(memRecordStack(r), uintptr(blockSize))
+		entry := d.m.Lookup(memRecordStack(r), sizeTag(blockSize))
 		entry.acc.allocObjects += r.AllocObjects
 		entry.acc.inuseObjects += r.InUseObjects()
 	}
@@ -46,7 +46,7 @@ func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecor
 			continue
 		}
 		blockSize := memRecordBlockSize(r)
-		entry := d.m.Lookup(memRecordStack(r), uintptr(blockSize))
+		entry := d.m.Lookup(memRecordStack(r), sizeTag(blockSize))
 		if entry.acc == (heapAccValue{}) {
 			continue
 		}
