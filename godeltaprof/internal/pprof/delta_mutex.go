@@ -11,7 +11,7 @@ type mutexAccValue struct {
 }
 
 type DeltaMutexProfiler struct {
-	m profMap[mutexPrevValue, mutexAccValue]
+	m stackMap[mutexPrevValue, mutexAccValue]
 }
 
 // PrintCountCycleProfile outputs block profile records (for block or mutex profiles)
@@ -26,7 +26,7 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 	// deduplicate: accumulate count and cycles in entry.acc for equal stacks
 	for i := range records {
 		r := &records[i]
-		entry := d.m.Lookup(blockRecordStack(r), 0)
+		entry := d.m.Lookup(blockRecordStack(r))
 		entry.acc.count += r.Count
 		entry.acc.cycles += r.Cycles
 	}
@@ -35,7 +35,7 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 	for i := range records {
 		r := &records[i]
 		stk := blockRecordStack(r)
-		entry := d.m.Lookup(stk, 0)
+		entry := d.m.Lookup(stk)
 		accCount := entry.acc.count
 		accCycles := entry.acc.cycles
 		if accCount == 0 && accCycles == 0 {
