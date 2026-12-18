@@ -1,4 +1,9 @@
-//go:build go1.27
+//go:build go1.27 && !go1.28
+
+// The upper bound is deliberate: the signature and layout below match Go 1.27
+// only. Go 1.28 changes both (https://github.com/grafana/pyroscope-go/issues/296),
+// so building this file there would corrupt memory if the linkname resolved.
+// Until a Go 1.28 implementation exists, godeltaprof does not compile on 1.28+.
 
 package pprof
 
