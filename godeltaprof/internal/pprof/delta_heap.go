@@ -26,7 +26,8 @@ type DeltaHeapProfiler struct {
 func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecord, rate int64) error {
 	values := []int64{0, 0, 0, 0}
 	var locs []uint64
-	// deduplicate: accumulate allocObjects and inuseObjects in entry.acc for equal stacks
+	// deduplicate: accumulate allocObjects and inuseObjects in group.acc for equal stacks
+	d.m.start(len(p))
 	for i := range p {
 		r := &p[i]
 		if memRecordIsFresh(r) {
@@ -34,40 +35,36 @@ func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecor
 			continue
 		}
 		blockSize := memRecordBlockSize(r)
-		entry := d.m.Lookup(memRecordStack(r), uintptr(blockSize))
-		entry.acc.allocObjects += r.AllocObjects
-		entry.acc.inuseObjects += r.InUseObjects()
+		group := d.m.group(memRecordStack(r), uintptr(blockSize), i)
+		group.acc.allocObjects += r.AllocObjects
+		group.acc.inuseObjects += r.InUseObjects()
 	}
 	// do the delta using the accumulated values and previous values
-	for i := range p {
-		r := &p[i]
-		if memRecordIsFresh(r) {
-			// it is a fresh bucket and it will be published after next 1-2 gc cycles
+	for i := range d.m.groups {
+		group := &d.m.groups[i]
+		if group.acc == (heapAccValue{}) {
 			continue
 		}
+		r := &p[group.record]
 		blockSize := memRecordBlockSize(r)
-		entry := d.m.Lookup(memRecordStack(r), uintptr(blockSize))
-		if entry.acc == (heapAccValue{}) {
-			continue
-		}
 
-		allocObjects := entry.acc.allocObjects - entry.prev.allocObjects
+		prev := d.m.prev[group.key]
+		allocObjects := group.acc.allocObjects - prev.allocObjects
 		if allocObjects < 0 {
 			continue
 		}
+		if allocObjects != 0 {
+			d.m.prev[group.key] = heapPrevValue{allocObjects: group.acc.allocObjects}
+		}
 
 		// allocBytes, inuseBytes is calculated as multiplication of number of objects by blockSize
-		// This is done to reduce the size of the map entry (i.e. heapAccValue for deduplication and
-		// heapPrevValue for keeping the delta).
+		// This is done to reduce the size of the map entry (i.e. heapPrevValue for keeping the delta).
 
 		allocBytes := allocObjects * blockSize
-		entry.prev.allocObjects = entry.acc.allocObjects
-		inuseBytes := entry.acc.inuseObjects * blockSize
+		inuseBytes := group.acc.inuseObjects * blockSize
 
 		values[0], values[1] = ScaleHeapSample(allocObjects, allocBytes, rate)
-		values[2], values[3] = ScaleHeapSample(entry.acc.inuseObjects, inuseBytes, rate)
-
-		entry.acc = heapAccValue{}
+		values[2], values[3] = ScaleHeapSample(group.acc.inuseObjects, inuseBytes, rate)
 
 		if values[0] == 0 && values[1] == 0 && values[2] == 0 && values[3] == 0 {
 			continue
@@ -99,6 +96,7 @@ func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecor
 
 		b.Sample(values, locs, blockSize)
 	}
+	d.m.finish()
 	b.Build()
 
 	return nil

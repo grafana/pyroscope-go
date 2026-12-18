@@ -23,32 +23,29 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 
 	values := []int64{0, 0}
 	var locs []uint64
-	// deduplicate: accumulate count and cycles in entry.acc for equal stacks
+	// deduplicate: accumulate count and cycles in group.acc for equal stacks
+	d.m.start(len(records))
 	for i := range records {
 		r := &records[i]
-		entry := d.m.Lookup(blockRecordStack(r), 0)
-		entry.acc.count += r.Count
-		entry.acc.cycles += r.Cycles
+		group := d.m.group(blockRecordStack(r), 0, i)
+		group.acc.count += r.Count
+		group.acc.cycles += r.Cycles
 	}
 
 	// do the delta using the accumulated values and previous values
-	for i := range records {
-		r := &records[i]
-		stk := blockRecordStack(r)
-		entry := d.m.Lookup(stk, 0)
-		accCount := entry.acc.count
-		accCycles := entry.acc.cycles
+	for i := range d.m.groups {
+		group := &d.m.groups[i]
+		accCount := group.acc.count
+		accCycles := group.acc.cycles
 		if accCount == 0 && accCycles == 0 {
 			continue
 		}
-		entry.acc = mutexAccValue{}
 		inanosec := int64(float64(accCycles) / cpuGHz)
 
 		// do the delta
-		values[0] = accCount - entry.prev.count
-		values[1] = inanosec - entry.prev.inanosec
-		entry.prev.count = accCount
-		entry.prev.inanosec = inanosec
+		prev := d.m.swapPrev(group, mutexPrevValue{count: accCount, inanosec: inanosec})
+		values[0] = accCount - prev.count
+		values[1] = inanosec - prev.inanosec
 
 		if values[0] < 0 || values[1] < 0 {
 			continue
@@ -59,9 +56,10 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 
 		// For count profiles, all stack addresses are
 		// return PCs, which is what appendLocsForStack expects.
-		locs = b.LocsForStack(stk)
+		locs = b.LocsForStack(blockRecordStack(&records[group.record]))
 		b.Sample(values, locs, 0)
 	}
+	d.m.finish()
 	b.Build()
 
 	return nil
