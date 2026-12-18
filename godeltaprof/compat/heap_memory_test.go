@@ -87,7 +87,9 @@ func TestHeapProfilerKeepsNoStackCopy(t *testing.T) {
 	retained := liveHeapBytes() - before
 	runtime.KeepAlive(hp)
 
-	// A copy of a 95-frame stack is 760 bytes. A map entry that points at the
-	// runtime's bucket is about 100.
+	t.Logf("heap bytes kept per profiled stack: %d", retained/stacks)
+	// A copy of a 95-frame stack is 760 bytes. A map entry that holds a hash of
+	// the stack and the previous counts is about 40, and the rest is the state
+	// of the compressor.
 	require.Less(t, retained/stacks, int64(300), "heap bytes kept per profiled stack")
 }
