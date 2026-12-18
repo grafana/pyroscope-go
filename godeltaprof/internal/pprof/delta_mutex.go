@@ -26,7 +26,7 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 	// deduplicate: accumulate count and cycles in entry.acc for equal stacks
 	for i := range records {
 		r := &records[i]
-		entry := d.m.Lookup(blockRecordStack(r), 0)
+		entry := d.m.Lookup(r.Stack, 0)
 		entry.acc.count += r.Count
 		entry.acc.cycles += r.Cycles
 	}
@@ -34,7 +34,7 @@ func (d *DeltaMutexProfiler) PrintCountCycleProfile(b ProfileBuilder, records []
 	// do the delta using the accumulated values and previous values
 	for i := range records {
 		r := &records[i]
-		stk := blockRecordStack(r)
+		stk := r.Stack
 		entry := d.m.Lookup(stk, 0)
 		accCount := entry.acc.count
 		accCycles := entry.acc.cycles

@@ -1,3 +1,5 @@
+//go:build !go1.28
+
 package pprof
 
 import (
