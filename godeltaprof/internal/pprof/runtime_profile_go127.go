@@ -28,9 +28,6 @@ type BlockProfileRecord struct {
 	Stack  []uintptr
 }
 
-func memRecordStack(r *MemProfileRecord) []uintptr     { return r.Stack }
-func blockRecordStack(r *BlockProfileRecord) []uintptr { return r.Stack }
-
 func memRecordIsFresh(r *MemProfileRecord) bool {
 	return r.AllocObjects == 0 && r.FreeObjects == 0
 }
