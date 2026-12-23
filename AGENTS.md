@@ -12,8 +12,11 @@ behaviour) must only compile for Go versions it was checked against.
   Never use an open-ended `//go:build go1.27`: it silently compiles on every
   future release.
 - Do not widen the upper bound until the runtime's signatures and struct
-  layouts have been checked against the new version's sources
-  (`TestRuntimeProfileRecordLayout` helps) and tests pass on that version.
+  layouts have been checked against the new version's sources and tests pass
+  on that version, in both `godeltaprof` and `godeltaprof/compat`:
+  `TestRuntimeProfileRecordLayout` checks the `pprof_*ProfileInternal`
+  linknames, `compat/stub_go23_test.go` checks the ones in `stub_go23.go`.
+  A new linkname needs a signature check in one of them.
 - Failing to compile on an unchecked Go version is intended. A linkname that
   still resolves but has a different signature or record layout corrupts
   memory instead of failing the build (see
