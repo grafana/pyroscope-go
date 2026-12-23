@@ -1,16 +1,18 @@
-//go:build go1.27 && !go1.28
+//go:build go1.27 && !go1.29
 
-// The upper bound is deliberate: the signature and layout below match Go 1.27
-// only. Go 1.28 changes both (https://github.com/grafana/pyroscope-go/issues/296),
-// so building this file there would corrupt memory if the linkname resolved.
-// Until a Go 1.28 implementation exists, godeltaprof does not compile on 1.28+.
+// The upper bound is deliberate: the signatures and layouts below are checked
+// against Go 1.27 and Go 1.28 only. If a later version changes them while the
+// linknames still resolve, building this file there would corrupt memory.
 
 package pprof
 
 import _ "unsafe"
 
-// MemProfileRecord mirrors internal/profilerecord.MemProfileRecord layout
-// for Go 1.27+. The runtime CL "remove redundant fields from memory profile
+// MemProfileRecord mirrors the record type of runtime.pprof_memProfileInternal:
+// internal/profilerecord.MemProfileRecord on Go 1.27, and
+// runtime.oldMemProfileRecord on Go 1.28, which keeps the Go 1.27 layout for
+// linkname users (https://go.dev/cl/875763).
+// The runtime CL "remove redundant fields from memory profile
 // records" replaced AllocBytes/FreeBytes with a single ObjectSize.
 // The runtime writes into these via //go:linkname to pprof_memProfileInternal,
 // so the field layout MUST match the runtime's definition exactly.

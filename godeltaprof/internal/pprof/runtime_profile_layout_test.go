@@ -2,8 +2,8 @@ package pprof
 
 import (
 	"bytes"
+	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -11,96 +11,153 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"unsafe"
 )
 
 // TestRuntimeProfileRecordLayout verifies that the locally declared
-// MemProfileRecord and BlockProfileRecord exactly match the layout of
-// internal/profilerecord.{Mem,Block}ProfileRecord in the active Go toolchain.
+// MemProfileRecord and BlockProfileRecord exactly match the layout of the
+// record types that runtime.pprof_*ProfileInternal take in the active Go
+// toolchain, and that the signatures of these functions are the expected ones.
 // The runtime writes into our types via //go:linkname pprof_*ProfileInternal,
 // so any drift in field count, name, type, order, offset or struct size
 // silently corrupts the captured profile.
 func TestRuntimeProfileRecordLayout(t *testing.T) {
-	src := findRuntimeProfileRecordSource(t)
-	pkg := loadProfileRecordPackage(t, src)
+	src := filepath.Join(goroot(t), "src")
+	mprof := parseFile(t, filepath.Join(src, "runtime", "mprof.go"))
+	profilerecord := parseFile(t, filepath.Join(src, "internal", "profilerecord", "profilerecord.go"))
 
 	cases := []struct {
-		name string
-		ours reflect.Type
+		fn        string
+		signature string
+		ours      reflect.Type
 	}{
-		{"MemProfileRecord", reflect.TypeOf(MemProfileRecord{})},
-		{"BlockProfileRecord", reflect.TypeOf(BlockProfileRecord{})},
+		{
+			"pprof_memProfileInternal",
+			"func(p []%s, inuseZero bool) (n int, ok bool)",
+			reflect.TypeOf(MemProfileRecord{}),
+		},
+		{
+			"pprof_blockProfileInternal",
+			"func(p []%s) (n int, ok bool)",
+			reflect.TypeOf(BlockProfileRecord{}),
+		},
+		{
+			"pprof_mutexProfileInternal",
+			"func(p []%s) (n int, ok bool)",
+			reflect.TypeOf(BlockProfileRecord{}),
+		},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			theirs := lookupStruct(t, pkg, c.name)
-			compareLayout(t, c.name, theirs, c.ours)
+		t.Run(c.fn, func(t *testing.T) {
+			fn := lookupFunc(t, mprof, c.fn)
+			record := recordTypeName(t, fn)
+
+			expected := fmt.Sprintf(c.signature, record)
+			if actual := types.ExprString(fn.Type); actual != expected {
+				t.Fatalf("%s: signature mismatch: runtime=%q ours=%q", c.fn, actual, expected)
+			}
+
+			file := mprof
+			name, qualified := strings.CutPrefix(record, "profilerecord.")
+			if qualified {
+				file = profilerecord
+			}
+			compareLayout(t, record, lookupStruct(t, file, name), c.ours)
 		})
 	}
 }
 
-func findRuntimeProfileRecordSource(t *testing.T) string {
+func goroot(t *testing.T) string {
 	t.Helper()
-	goroot := os.Getenv("GOROOT")
-	if goroot == "" {
-		var stdout bytes.Buffer
-		cmd := exec.Command("go", "env", "GOROOT")
-		cmd.Stdout = &stdout
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("go env GOROOT: %v", err)
-		}
-		goroot = string(bytes.TrimSpace(stdout.Bytes()))
+	if root := os.Getenv("GOROOT"); root != "" {
+		return root
 	}
-	if goroot == "" {
-		t.Fatal("GOROOT not set; cannot locate runtime profilerecord source")
+	stdout, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatalf("go env GOROOT: %v", err)
 	}
-	candidates := []string{
-		filepath.Join(goroot, "src", "internal", "profilerecord", "profilerecord.go"),
-		filepath.Join(goroot, "src", "runtime", "internal", "profilerecord", "profilerecord.go"),
+	root := string(bytes.TrimSpace(stdout))
+	if root == "" {
+		t.Fatal("GOROOT not set; cannot locate runtime source")
 	}
-	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	t.Fatalf("runtime profilerecord source not found in any of: %v", candidates)
 
-	return ""
+	return root
 }
 
-func loadProfileRecordPackage(t *testing.T, src string) *types.Package {
+func parseFile(t *testing.T, src string) *ast.File {
 	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, src, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(token.NewFileSet(), src, nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatalf("parse %s: %v", src, err)
 	}
-	conf := &types.Config{Importer: importer.Default()}
-	pkg, err := conf.Check("profilerecord", fset, []*ast.File{file}, nil)
-	if err != nil {
-		t.Fatalf("type-check %s: %v", src, err)
-	}
 
-	return pkg
+	return file
 }
 
-func lookupStruct(t *testing.T, pkg *types.Package, name string) *types.Struct {
+func lookupFunc(t *testing.T, file *ast.File, name string) *ast.FuncDecl {
 	t.Helper()
-	obj := pkg.Scope().Lookup(name)
-	if obj == nil {
-		t.Fatalf("type %s not found in %s", name, pkg.Path())
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == name {
+			return fn
+		}
 	}
-	tn, ok := obj.(*types.TypeName)
-	if !ok {
-		t.Fatalf("%s is not a type name (got %T)", name, obj)
+	t.Fatalf("func %s not found in package %s", name, file.Name.Name)
+
+	return nil
+}
+
+// recordTypeName returns T for a function whose first parameter is a []T.
+func recordTypeName(t *testing.T, fn *ast.FuncDecl) string {
+	t.Helper()
+	params := fn.Type.Params.List
+	if len(params) == 0 {
+		t.Fatalf("%s has no parameters", fn.Name.Name)
 	}
-	st, ok := tn.Type().Underlying().(*types.Struct)
+	slice, ok := params[0].Type.(*ast.ArrayType)
+	if !ok || slice.Len != nil {
+		t.Fatalf("%s: first parameter is %s, want a slice", fn.Name.Name, types.ExprString(params[0].Type))
+	}
+
+	return types.ExprString(slice.Elt)
+}
+
+// lookupStruct type-checks only the declaration of the named struct, so that
+// the rest of the file, such as the runtime's internal imports, is not needed.
+func lookupStruct(t *testing.T, file *ast.File, name string) *types.Struct {
+	t.Helper()
+	decl := lookupTypeDecl(t, file, name)
+	conf := &types.Config{}
+	pkg, err := conf.Check(file.Name.Name, token.NewFileSet(),
+		[]*ast.File{{Name: file.Name, Decls: []ast.Decl{decl}}}, nil)
+	if err != nil {
+		t.Fatalf("type-check %s: %v", name, err)
+	}
+	st, ok := pkg.Scope().Lookup(name).Type().Underlying().(*types.Struct)
 	if !ok {
-		t.Fatalf("%s underlying is %T, want *types.Struct", name, tn.Type().Underlying())
+		t.Fatalf("%s is not a struct", name)
 	}
 
 	return st
+}
+
+func lookupTypeDecl(t *testing.T, file *ast.File, name string) *ast.GenDecl {
+	t.Helper()
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == name {
+				return gen
+			}
+		}
+	}
+	t.Fatalf("type %s not found in package %s", name, file.Name.Name)
+
+	return nil
 }
 
 func compareLayout(t *testing.T, name string, theirs *types.Struct, ours reflect.Type) {

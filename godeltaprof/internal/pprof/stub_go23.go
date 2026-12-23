@@ -1,4 +1,4 @@
-//go:build !go1.28
+//go:build !go1.29
 
 package pprof
 
