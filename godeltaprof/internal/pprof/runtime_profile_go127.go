@@ -1,7 +1,8 @@
-//go:build go1.27 && !go1.29
+//go:build go1.27 && !go1.28
 
 // The upper bound is deliberate: the signatures and layouts below are checked
-// against Go 1.27 and Go 1.28 only. If a later version changes them while the
+// against Go 1.27 only. Go 1.28 changed pprof_memProfileInternal (see
+// runtime_profile_go128.go). If a later version changes them while the
 // linknames still resolve, building this file there would corrupt memory.
 
 package pprof
@@ -9,9 +10,7 @@ package pprof
 import _ "unsafe"
 
 // MemProfileRecord mirrors the record type of runtime.pprof_memProfileInternal:
-// internal/profilerecord.MemProfileRecord on Go 1.27, and
-// runtime.oldMemProfileRecord on Go 1.28, which keeps the Go 1.27 layout for
-// linkname users (https://go.dev/cl/875763).
+// internal/profilerecord.MemProfileRecord on Go 1.27.
 // The runtime CL "remove redundant fields from memory profile
 // records" replaced AllocBytes/FreeBytes with a single ObjectSize.
 // The runtime writes into these via //go:linkname to pprof_memProfileInternal,
@@ -33,6 +32,10 @@ type BlockProfileRecord struct {
 func memRecordIsFresh(r *MemProfileRecord) bool {
 	return r.AllocObjects == 0 && r.FreeObjects == 0
 }
+
+// memProfileViaLinkname reports whether MemProfile links to
+// runtime.pprof_memProfileInternal; TestRuntimeProfileRecordLayout uses it.
+const memProfileViaLinkname = true
 
 func memRecordBlockSize(r *MemProfileRecord) int64 { return r.ObjectSize }
 

@@ -4,13 +4,19 @@
 
 package pprof
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 // A profMap is a map from (stack, tag) to mapEntry.
 // It grows without bound, but that's assumed to be OK.
 type profMap[PREV any, ACC any] struct {
 	hash map[uintptr]*profMapEntry[PREV, ACC]
 	free []profMapEntry[PREV, ACC]
+	// copyStackOnInsert makes Lookup keep a copy of stk in new entries, for
+	// stacks that do not point into the runtime's profile buckets.
+	copyStackOnInsert bool
 }
 
 // A profMapEntry is a single entry in the profMap.
@@ -25,8 +31,8 @@ type profMapEntry[PREV any, ACC any] struct {
 
 // Lookup returns the entry for (stk, tag), adding one if there is none.
 //
-// A new entry keeps stk itself, not a copy, so stk must stay unmodified for
-// as long as the map is in use. The stack of a runtime profile record is a
+// Unless copyStackOnInsert is set, a new entry keeps stk itself, not a copy,
+// so stk must stay unmodified for as long as the map is in use. The stack of a runtime profile record is a
 // slice of the runtime's profile bucket, which the runtime neither modifies
 // nor frees, and the runtime holds one bucket for every stack it has
 // profiled: a copy here would double that memory.
@@ -70,6 +76,9 @@ Search:
 	m.free = m.free[1:]
 	e.nextHash = m.hash[h]
 	e.tag = tag
+	if m.copyStackOnInsert {
+		stk = slices.Clone(stk)
+	}
 	e.stk = stk
 	if m.hash == nil {
 		m.hash = make(map[uintptr]*profMapEntry[PREV, ACC])

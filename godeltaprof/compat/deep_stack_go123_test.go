@@ -1,3 +1,8 @@
+//go:build !go1.28 || go1.29
+
+// On Go 1.28, MemProfile reads the public runtime.MemProfile, whose stacks
+// are limited to 32 frames, so this test does not apply there.
+
 package compat
 
 import (

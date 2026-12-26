@@ -51,6 +51,9 @@ func TestRuntimeProfileRecordLayout(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.fn, func(t *testing.T) {
+			if c.fn == "pprof_memProfileInternal" && !memProfileViaLinkname {
+				t.Skip("MemProfile uses the public runtime.MemProfile on this Go version")
+			}
 			fn := lookupFunc(t, mprof, c.fn)
 			record := recordTypeName(t, fn)
 

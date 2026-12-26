@@ -26,6 +26,10 @@ func memRecordIsFresh(r *MemProfileRecord) bool {
 	return r.AllocBytes == 0 && r.AllocObjects == 0 && r.FreeObjects == 0 && r.FreeBytes == 0
 }
 
+// memProfileViaLinkname reports whether MemProfile links to
+// runtime.pprof_memProfileInternal; TestRuntimeProfileRecordLayout uses it.
+const memProfileViaLinkname = true
+
 func memRecordBlockSize(r *MemProfileRecord) int64 {
 	if r.AllocObjects > 0 {
 		return r.AllocBytes / r.AllocObjects

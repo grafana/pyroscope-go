@@ -24,6 +24,9 @@ type DeltaHeapProfiler struct {
 //
 //nolint:gocognit
 func (d *DeltaHeapProfiler) WriteHeapProto(b ProfileBuilder, p []MemProfileRecord, rate int64) error {
+	// Without the linkname, record stacks point into p, not into the
+	// runtime's buckets; keeping them would pin all of p.
+	d.m.copyStackOnInsert = !memProfileViaLinkname
 	values := []int64{0, 0, 0, 0}
 	var locs []uint64
 	// deduplicate: accumulate allocObjects and inuseObjects in entry.acc for equal stacks

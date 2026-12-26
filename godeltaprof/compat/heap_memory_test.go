@@ -87,7 +87,47 @@ func TestHeapProfilerKeepsNoStackCopy(t *testing.T) {
 	retained := liveHeapBytes() - before
 	runtime.KeepAlive(hp)
 
-	// A copy of a 95-frame stack is 760 bytes. A map entry that points at the
-	// runtime's bucket is about 100.
-	require.Less(t, retained/stacks, int64(300), "heap bytes kept per profiled stack")
+	t.Logf("heap bytes kept per profiled stack: %d", retained/stacks)
+	require.Less(t, retained/stacks, maxHeapBytesPerStack, "heap bytes kept per profiled stack")
+}
+
+// TestHeapProfilerDoesNotPinRecords verifies that repeated profiles do not
+// keep the record arrays of earlier profiles alive: each call below adds one
+// new stack, and a map entry that pinned its call's record array would keep
+// every array, one per call, of about 300 bytes per profiled stack.
+func TestHeapProfilerDoesNotPinRecords(t *testing.T) {
+	const (
+		stacks = 20_000
+		depth  = 20
+		calls  = 20
+	)
+
+	prevRate := runtime.MemProfileRate
+	runtime.MemProfileRate = 1
+	defer func() { runtime.MemProfileRate = prevRate }()
+
+	for i := range uint64(stacks) {
+		allocateAt(depth, (i+1)*0x9E3779B97F4A7C15)
+	}
+	profiledAllocation = nil
+	runtime.GC()
+	runtime.GC()
+
+	hp := godeltaprof.NewHeapProfiler()
+	require.NoError(t, hp.Profile(io.Discard))
+	before := liveHeapBytes()
+	for k := range uint64(calls) {
+		allocateAt(depth, (k+7)*0x12345)
+		profiledAllocation = nil
+		runtime.GC()
+		runtime.GC()
+		require.NoError(t, hp.Profile(io.Discard))
+	}
+	runtime.MemProfileRate = prevRate
+	growth := liveHeapBytes() - before
+	runtime.KeepAlive(hp)
+
+	// Pinning one record array per call would keep about 20 * 20_000 * 300
+	// bytes, over 100 MB.
+	require.Less(t, growth, int64(4<<20), "heap growth after %d profiles", calls)
 }
