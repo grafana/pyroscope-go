@@ -1,8 +1,10 @@
 package godeltaprof
 
 import (
+	"fmt"
 	"io"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/grafana/pyroscope-go/godeltaprof/internal/pprof"
@@ -28,6 +30,7 @@ import (
 //	...
 //	err := hp.Profile(someWriter)
 type HeapProfiler struct {
+	columns []int
 	impl    pprof.DeltaHeapProfiler
 	mutex   sync.Mutex
 	options pprof.ProfileBuilderOptions
@@ -41,6 +44,27 @@ func NewHeapProfiler() *HeapProfiler {
 			GenericsFrames: true,
 			LazyMapping:    true,
 		}}
+}
+
+// NewHeapProfilerWithSampleTypes selects heap columns in pprof order.
+// With no names it includes all four columns, like NewHeapProfiler.
+func NewHeapProfilerWithSampleTypes(names ...string) (*HeapProfiler, error) {
+	d := NewHeapProfiler()
+	types := pprof.HeapProfileConfig(0).SampleType
+	for _, name := range names {
+		if !slices.ContainsFunc(types, func(t pprof.ValueType) bool { return t.Typ == name }) {
+			return nil, fmt.Errorf("unknown heap sample type %q", name)
+		}
+	}
+	for i, t := range types {
+		if slices.Contains(names, t.Typ) {
+			d.columns = append(d.columns, i)
+		}
+	}
+	if len(d.columns) == len(types) {
+		d.columns = nil
+	}
+	return d, nil
 }
 
 func NewHeapProfilerWithOptions(options ProfileOptions) *HeapProfiler {
@@ -61,7 +85,30 @@ func (d *HeapProfiler) Profile(w io.Writer) error {
 	rate := int64(runtime.MemProfileRate)
 
 	zw := d.gz.get(w)
-	b := pprof.NewProfileBuilder(w, zw, &d.options, pprof.HeapProfileConfig(rate))
+	config := pprof.HeapProfileConfig(rate)
+	if len(d.columns) > 0 {
+		for i, col := range d.columns {
+			config.SampleType[i] = config.SampleType[col]
+		}
+		config.SampleType = config.SampleType[:len(d.columns)]
+	}
+	var b pprof.ProfileBuilder = pprof.NewProfileBuilder(w, zw, &d.options, config)
+	if len(d.columns) > 0 {
+		b = &heapColumnBuilder{b, d.columns}
+	}
 
 	return d.impl.WriteHeapProto(b, p, rate)
+}
+
+type heapColumnBuilder struct {
+	pprof.ProfileBuilder
+	columns []int
+}
+
+func (b *heapColumnBuilder) Sample(values []int64, locs []uint64, blockSize int64) {
+	// Columns are in ascending order, so the projection can reuse the sample buffer.
+	for i, col := range b.columns {
+		values[i] = values[col]
+	}
+	b.ProfileBuilder.Sample(values[:len(b.columns)], locs, blockSize)
 }
